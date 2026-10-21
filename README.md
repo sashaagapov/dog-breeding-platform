@@ -1,10 +1,40 @@
 # Dog Breeding Platform API
 
-## Overview
+An ASP.NET Core 8 and SQLite API for publishing breeder-owned litters. A publication consumes one free listing, records an audit event, and sends a console notification after the database transaction commits.
 
-Dog Breeding Platform API is an ASP.NET Core 8 Web API for managing dog litter publication workflows. It models breeder-owned litters, breeder free-publication benefits, audit logs, status filtering, and pagination.
+## See the result
 
-The project is intentionally small and focused on the assignment requirements rather than framework-heavy architecture.
+The [service tests](Assignment.Tests/Services/LitterServiceTests.cs) exercise the seeded scenarios below. These are test-asserted outcomes, not a captured production response:
+
+Local check on 2026-10-21: `dotnet test Assignment.slnx` — 12 passed, 0 failed, 0 skipped.
+
+| Request scenario | Verified outcome |
+|---|---|
+| Breeder 1 publishes approved litter 3 | Status becomes `Published`; `UsedCount` becomes `1`; audit action is `Published for free`; notification is sent once. |
+| Breeder 2 tries to publish litter 5 with its free limit exhausted | Litter stays `Approved`; `UsedCount` stays `1`; failed attempt is audited. |
+| Breeder 1 lists approved litters | Only litter 3 is returned. |
+
+## Explore the implementation
+
+| Feature | Code | Evidence |
+|---|---|---|
+| Publication, quotas, audit, notification | [LitterService](Assignment.Api/Services/LitterService.cs) | [Publication tests](Assignment.Tests/Services/LitterServiceTests.cs) |
+| Ownership, status filter, pagination | [LittersController](Assignment.Api/Controllers/LittersController.cs) · [LitterService](Assignment.Api/Services/LitterService.cs) | [List tests](Assignment.Tests/Services/LitterServiceTests.cs) |
+| Seeded breeders and litters | [DatabaseSeeder](Assignment.Api/Data/DatabaseSeeder.cs) | [Seeder tests](Assignment.Tests/Data/DatabaseSeederTests.cs) |
+| HTTP errors and response shape | [Exception middleware](Assignment.Api/Middleware/ExceptionHandlingMiddleware.cs) · [LitterResponse](Assignment.Api/DTOs/LitterResponse.cs) | [API source](Assignment.Api/Program.cs) |
+
+Jump to [seed data](#seed-data), [example requests](#example-requests), [setup](#running-the-project), or [tests](#running-tests).
+
+## Run locally
+
+With the .NET 8 SDK installed, run from the repository root:
+
+```bash
+dotnet restore Assignment.slnx
+dotnet run --project Assignment.Api
+```
+
+Open `http://localhost:5191/swagger` using the default HTTP launch profile. Run `dotnet test Assignment.slnx` to check the business rules. The SQLite database is created and seeded on first startup.
 
 ## Business Requirements
 
@@ -14,17 +44,6 @@ The project is intentionally small and focused on the assignment requirements ra
 - Successful publication attempts are audited.
 - Failed publication attempts caused by exhausted free limits are audited.
 - A breeder can list only their own litters.
-
-## Implementation Approach
-
-1. Model the required domain entities.
-2. Configure EF Core and SQLite.
-3. Add idempotent seed data.
-4. Implement publication business rules in `LitterService`.
-5. Keep controllers focused on HTTP concerns.
-6. Add global exception middleware.
-7. Add filtering and pagination.
-8. Cover business rules with tests.
 
 ## Architecture
 
@@ -153,35 +172,35 @@ When running in development mode, Swagger UI is available at the URL printed by 
 dotnet test Assignment.slnx
 ```
 
-The current test suite contains 12 tests covering publication rules, notification behavior, filtering, pagination, and seed idempotency.
+The tests cover publication rules, notification behavior, filtering, pagination, and seed idempotency.
 
 ## Example Requests
 
 List litters:
 
 ```bash
-curl -H "X-Breeder-Id: 1" "http://localhost:5000/api/litters"
+curl -H "X-Breeder-Id: 1" "http://localhost:5191/api/litters"
 ```
 
 Filter by status:
 
 ```bash
-curl -H "X-Breeder-Id: 1" "http://localhost:5000/api/litters?status=Approved"
+curl -H "X-Breeder-Id: 1" "http://localhost:5191/api/litters?status=Approved"
 ```
 
 Use pagination:
 
 ```bash
-curl -H "X-Breeder-Id: 1" "http://localhost:5000/api/litters?pageNumber=1&pageSize=2"
+curl -H "X-Breeder-Id: 1" "http://localhost:5191/api/litters?pageNumber=1&pageSize=2"
 ```
 
 Publish an approved litter:
 
 ```bash
-curl -X POST -H "X-Breeder-Id: 1" "http://localhost:5000/api/litters/3/publish"
+curl -X POST -H "X-Breeder-Id: 1" "http://localhost:5191/api/litters/3/publish"
 ```
 
-If the app starts on a different port, replace `5000` with the port printed in the console.
+The HTTP launch profile uses port `5191`. If the app starts on a different port, use the address printed in the console. A successful publish returns HTTP `204 No Content`; the list endpoint returns JSON with `id`, `breederId`, `status`, and `createdAt`.
 
 ## Design Decisions
 
@@ -192,7 +211,7 @@ If the app starts on a different port, replace `5000` with the port printed in t
 - Seed data is idempotent so restarting the app does not duplicate or reset records.
 - `LitterStatus` is stored as a string for readable database values.
 - DTOs keep API responses separate from EF Core entities.
-- The architecture remains intentionally simple for a Junior/Trainee-level assignment.
+- The API has one domain service, one controller, and a SQLite database.
 
 ## Possible Improvements
 
